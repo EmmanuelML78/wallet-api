@@ -1,4 +1,6 @@
-# Local development database. Start with: docker compose up -d
+# Local development.
+#   Database only (run the app with Maven):  docker compose up -d
+#   Database + API container:                docker compose --profile app up -d --build
 services:
   postgres:
     image: postgres:18-alpine
@@ -16,6 +18,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    profiles: ["app"]
+    build: .
+    image: wallet-api:local
+    container_name: wallet-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/wallet
+      DB_USERNAME: wallet
+      DB_PASSWORD: wallet
+      # Development-only secret. Use a real secret manager in any shared environment.
+      JWT_SECRET: compose-development-secret-change-me-0123456789
+    ports:
+      - "8080:8080"
 
 volumes:
   wallet-data:
