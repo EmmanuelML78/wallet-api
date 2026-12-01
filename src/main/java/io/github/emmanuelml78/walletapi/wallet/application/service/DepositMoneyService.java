@@ -52,7 +52,7 @@ public class DepositMoneyService implements DepositMoneyUseCase {
         wallets.save(wallet);
         deposits.add(deposit);
         ledger.append(entry);
-        events.add(MoneyDeposited.of(deposit));
+        events.add(MoneyDeposited.of(deposit, wallet.ownerId()));
         return new DepositResult(deposit, wallet.balance(), false);
     }
 }

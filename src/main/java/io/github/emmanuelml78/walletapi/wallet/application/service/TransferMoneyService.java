@@ -70,7 +70,7 @@ public class TransferMoneyService implements TransferMoneyUseCase {
         transfers.add(transfer);
         ledger.append(debit);
         ledger.append(credit);
-        events.add(MoneyTransferred.of(transfer));
+        events.add(MoneyTransferred.of(transfer, source.ownerId(), target.ownerId()));
         return new TransferResult(transfer, source.balance(), false);
     }
 }

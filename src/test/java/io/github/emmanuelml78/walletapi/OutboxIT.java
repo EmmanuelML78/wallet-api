@@ -57,6 +57,7 @@ class OutboxIT extends IntegrationTest {
             assertThat(payload.get("eventType").asString()).isEqualTo("MoneyDeposited");
             assertThat(payload.get("depositId").asString()).isEqualTo(result.deposit().id().toString());
             assertThat(payload.get("walletId").asString()).isEqualTo(wallet.id().value().toString());
+            assertThat(payload.get("ownerId").asString()).isEqualTo(alice.toString());
             assertThat(payload.get("amount").asString()).isEqualTo("1500.50");
             assertThat(payload.get("currency").asString()).isEqualTo("COP");
             assertThat(payload.get("occurredAt").asString()).isNotBlank();
@@ -83,6 +84,8 @@ class OutboxIT extends IntegrationTest {
             assertThat(payload.get("transferId").asString()).isEqualTo(result.transfer().id().toString());
             assertThat(payload.get("sourceWalletId").asString()).isEqualTo(aliceWallet.id().value().toString());
             assertThat(payload.get("targetWalletId").asString()).isEqualTo(bobWallet.id().value().toString());
+            assertThat(payload.get("sourceOwnerId").asString()).isEqualTo(alice.toString());
+            assertThat(payload.get("targetOwnerId").asString()).isEqualTo(bob.toString());
             assertThat(payload.get("amount").asString()).isEqualTo("250.50");
             assertThat(payload.get("currency").asString()).isEqualTo("COP");
         });
