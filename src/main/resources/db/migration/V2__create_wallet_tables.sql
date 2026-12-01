@@ -18,6 +18,7 @@ CREATE TABLE deposits (
     id              UUID           PRIMARY KEY,
     wallet_id       UUID           NOT NULL REFERENCES wallets (id),
     amount          NUMERIC(19, 2) NOT NULL,
+    currency        VARCHAR(3)     NOT NULL,
     idempotency_key VARCHAR(64)    NOT NULL,
     created_at      TIMESTAMPTZ    NOT NULL,
     CONSTRAINT uk_deposits_idempotency UNIQUE (wallet_id, idempotency_key),
@@ -29,6 +30,7 @@ CREATE TABLE transfers (
     source_wallet_id UUID           NOT NULL REFERENCES wallets (id),
     target_wallet_id UUID           NOT NULL REFERENCES wallets (id),
     amount           NUMERIC(19, 2) NOT NULL,
+    currency         VARCHAR(3)     NOT NULL,
     idempotency_key  VARCHAR(64)    NOT NULL,
     created_at       TIMESTAMPTZ    NOT NULL,
     CONSTRAINT uk_transfers_idempotency UNIQUE (source_wallet_id, idempotency_key),
@@ -44,6 +46,7 @@ CREATE TABLE ledger_entries (
     type          VARCHAR(20)    NOT NULL,
     amount        NUMERIC(19, 2) NOT NULL,
     balance_after NUMERIC(19, 2) NOT NULL,
+    currency      VARCHAR(3)     NOT NULL,
     reference_id  UUID           NOT NULL,
     created_at    TIMESTAMPTZ    NOT NULL,
     CONSTRAINT ck_ledger_entries_type CHECK (type IN ('DEPOSIT', 'TRANSFER_OUT', 'TRANSFER_IN'))
