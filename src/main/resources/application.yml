@@ -12,6 +12,10 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      # Flush UPDATEs ordered by primary key, so two transfers A->B and B->A lock
+      # the wallet rows in the same order and cannot deadlock each other.
+      hibernate.order_updates: true
   flyway:
     enabled: true
   mvc:
