@@ -1,0 +1,21 @@
+# Local development database. Start with: docker compose up -d
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: wallet-api-postgres
+    environment:
+      POSTGRES_DB: wallet
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: wallet
+    ports:
+      - "5432:5432"
+    volumes:
+      - wallet-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  wallet-data:

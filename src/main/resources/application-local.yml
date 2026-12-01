@@ -1,0 +1,5 @@
+# Local profile: only for running on your machine against `docker compose up -d`.
+wallet:
+  security:
+    jwt:
+      secret: local-development-secret-change-me-0123456789

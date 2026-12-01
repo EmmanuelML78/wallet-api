@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: wallet-api
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/wallet}
+    username: ${DB_USERNAME:wallet}
+    password: ${DB_PASSWORD:wallet}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
+
+wallet:
+  security:
+    jwt:
+      # Required. HMAC-SHA256 key, at least 32 bytes. Never commit a real secret.
+      secret: ${JWT_SECRET:}
+      issuer: wallet-api
+      ttl: 1h
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
