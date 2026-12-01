@@ -29,6 +29,19 @@ wallet:
       secret: ${JWT_SECRET:}
       issuer: wallet-api
       ttl: 1h
+  outbox:
+    relay:
+      # Off by default: events still accumulate in the outbox table and are
+      # published as soon as the relay is enabled.
+      enabled: ${OUTBOX_RELAY_ENABLED:false}
+      interval: 1s
+      batch-size: 100
+    eventbridge:
+      bus-name: ${EVENT_BUS_NAME:wallet-events}
+      source: wallet-api
+      # Optional. Empty means the AWS SDK defaults (AWS_REGION, real endpoints).
+      region: ${AWS_REGION:}
+      endpoint: ${AWS_ENDPOINT_URL:}
 
 management:
   endpoints:
