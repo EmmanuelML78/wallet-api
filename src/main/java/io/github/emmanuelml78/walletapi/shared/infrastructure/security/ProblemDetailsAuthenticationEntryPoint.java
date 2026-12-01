@@ -16,7 +16,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 class ProblemDetailsAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
     private static final String BODY = """
-            {"type":"about:blank","title":"Unauthorized","status":401,\
+            {"title":"Unauthorized","status":401,\
             "detail":"A valid bearer token is required","code":"unauthenticated"}""";
 
     private final BearerTokenAuthenticationEntryPoint delegate = new BearerTokenAuthenticationEntryPoint();
