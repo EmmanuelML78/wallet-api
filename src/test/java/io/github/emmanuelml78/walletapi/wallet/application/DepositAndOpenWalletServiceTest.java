@@ -11,6 +11,7 @@ import io.github.emmanuelml78.walletapi.wallet.application.service.OpenWalletSer
 import io.github.emmanuelml78.walletapi.wallet.application.service.WalletQueryService;
 import io.github.emmanuelml78.walletapi.wallet.domain.IdempotencyKeyReusedException;
 import io.github.emmanuelml78.walletapi.wallet.domain.Money;
+import io.github.emmanuelml78.walletapi.wallet.domain.MoneyDeposited;
 import io.github.emmanuelml78.walletapi.wallet.domain.UnsupportedCurrencyException;
 import io.github.emmanuelml78.walletapi.wallet.domain.Wallet;
 import io.github.emmanuelml78.walletapi.wallet.domain.WalletAlreadyExistsException;
@@ -28,7 +29,7 @@ class DepositAndOpenWalletServiceTest {
 
     private final InMemoryWalletAdapters store = new InMemoryWalletAdapters();
     private final OpenWalletService openWallet = new OpenWalletService(store.wallets, CLOCK);
-    private final DepositMoneyService deposit = new DepositMoneyService(store.wallets, store.deposits, store.ledger, CLOCK);
+    private final DepositMoneyService deposit = new DepositMoneyService(store.wallets, store.deposits, store.ledger, store.events, CLOCK);
     private final WalletQueryService queries = new WalletQueryService(store.wallets, store.ledger);
 
     private final UUID owner = UUID.randomUUID();
@@ -67,6 +68,13 @@ class DepositAndOpenWalletServiceTest {
         assertThat(retry.deposit().id()).isEqualTo(first.deposit().id());
         assertThat(queries.walletOf(owner).balance()).isEqualTo(Money.of("50000", "COP"));
         assertThat(queries.ledgerOf(owner, 0, 10).entries()).hasSize(1);
+        assertThat(store.events.all).as("a replay publishes nothing new").singleElement()
+                .isInstanceOfSatisfying(MoneyDeposited.class, event -> {
+                    assertThat(event.depositId()).isEqualTo(first.deposit().id());
+                    assertThat(event.walletId()).isEqualTo(first.deposit().walletId());
+                    assertThat(event.amount()).isEqualTo(Money.of("50000", "COP"));
+                    assertThat(event.occurredAt()).isEqualTo(CLOCK.instant());
+                });
     }
 
     @Test
