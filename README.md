@@ -244,7 +244,10 @@ or neither does. A separate relay reads pending rows and publishes them, which
 makes delivery **at-least-once**: each event carries an `eventId` so consumers can
 drop duplicates. A replayed idempotent request records no new event. The JSON
 payload is built from explicit message records, not the domain classes, because
-it is a public contract; amounts are strings with two decimals.
+it is a public contract; amounts are strings with two decimals. Events carry the
+owner ids (`ownerId`, or `sourceOwnerId` and `targetOwnerId` for a transfer) so a
+consumer can authorize reads by the JWT subject instead of trusting a wallet id
+in the URL.
 
 **Outbox relay with `SELECT ... FOR UPDATE SKIP LOCKED`.** A scheduled relay
 locks a batch of pending rows, sends them to EventBridge with `PutEvents` (at

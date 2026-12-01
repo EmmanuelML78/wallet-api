@@ -36,10 +36,11 @@ class WalletEventOutboxAdapter implements WalletEventOutbox {
     public void add(WalletEvent event) {
         Object message = switch (event) {
             case MoneyDeposited e -> new MoneyDepositedMessage(e.eventId(), "MoneyDeposited", e.occurredAt(),
-                    e.depositId(), e.walletId().value(), e.amount().amount().toPlainString(),
+                    e.depositId(), e.walletId().value(), e.ownerId(), e.amount().amount().toPlainString(),
                     e.amount().currency().getCurrencyCode());
             case MoneyTransferred e -> new MoneyTransferredMessage(e.eventId(), "MoneyTransferred", e.occurredAt(),
                     e.transferId(), e.sourceWalletId().value(), e.targetWalletId().value(),
+                    e.sourceOwnerId(), e.targetOwnerId(),
                     e.amount().amount().toPlainString(), e.amount().currency().getCurrencyCode());
         };
         entityManager.persist(OutboxEventJpaEntity.pending(event.eventId(), AGGREGATE_TYPE, event.walletId().value(),
@@ -47,10 +48,11 @@ class WalletEventOutboxAdapter implements WalletEventOutbox {
     }
 
     record MoneyDepositedMessage(UUID eventId, String eventType, Instant occurredAt, UUID depositId,
-                                 UUID walletId, String amount, String currency) {
+                                 UUID walletId, UUID ownerId, String amount, String currency) {
     }
 
     record MoneyTransferredMessage(UUID eventId, String eventType, Instant occurredAt, UUID transferId,
-                                   UUID sourceWalletId, UUID targetWalletId, String amount, String currency) {
+                                   UUID sourceWalletId, UUID targetWalletId, UUID sourceOwnerId,
+                                   UUID targetOwnerId, String amount, String currency) {
     }
 }

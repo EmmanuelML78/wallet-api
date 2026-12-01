@@ -72,6 +72,7 @@ class DepositAndOpenWalletServiceTest {
                 .isInstanceOfSatisfying(MoneyDeposited.class, event -> {
                     assertThat(event.depositId()).isEqualTo(first.deposit().id());
                     assertThat(event.walletId()).isEqualTo(first.deposit().walletId());
+                    assertThat(event.ownerId()).isEqualTo(owner);
                     assertThat(event.amount()).isEqualTo(Money.of("50000", "COP"));
                     assertThat(event.occurredAt()).isEqualTo(CLOCK.instant());
                 });

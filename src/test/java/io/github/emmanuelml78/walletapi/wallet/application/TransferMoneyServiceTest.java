@@ -65,6 +65,8 @@ class TransferMoneyServiceTest {
             assertThat(event.transferId()).isEqualTo(result.transfer().id());
             assertThat(event.sourceWalletId()).isEqualTo(alice.id());
             assertThat(event.targetWalletId()).isEqualTo(bob.id());
+            assertThat(event.sourceOwnerId()).isEqualTo(alice.ownerId());
+            assertThat(event.targetOwnerId()).isEqualTo(bob.ownerId());
             assertThat(event.amount()).isEqualTo(Money.of("250.50", "COP"));
             assertThat(event.occurredAt()).isEqualTo(NOW);
             assertThat(event.eventId()).isNotNull();
