@@ -61,6 +61,7 @@ class TransferConcurrencyIT extends IntegrationTest {
         assertThat(balanceOf(alice)).isEqualByComparingTo(new BigDecimal("500").subtract(moved));
         assertThat(balanceOf(bob)).isEqualByComparingTo(moved);
         assertThat(countTransfersFrom(alice)).isEqualTo(succeeded);
+        assertThat(countOutboxEvents("MoneyTransferred", alice)).isEqualTo(succeeded);
     }
 
     @Test
@@ -76,6 +77,7 @@ class TransferConcurrencyIT extends IntegrationTest {
         assertThat(balanceOf(alice)).isEqualByComparingTo("750");
         assertThat(balanceOf(bob)).isEqualByComparingTo("250");
         assertThat(countTransfersFrom(alice)).isEqualTo(1);
+        assertThat(countOutboxEvents("MoneyTransferred", alice)).as("one transfer, one event").isEqualTo(1);
     }
 
     // --- helpers -----------------------------------------------------------------------------
@@ -142,6 +144,14 @@ class TransferConcurrencyIT extends IntegrationTest {
     private long countTransfersFrom(UUID owner) {
         UUID walletId = queries.walletOf(owner).id().value();
         Long count = jdbc.queryForObject("SELECT count(*) FROM transfers WHERE source_wallet_id = ?", Long.class, walletId);
+        return count == null ? 0 : count;
+    }
+
+    private long countOutboxEvents(String eventType, UUID owner) {
+        UUID walletId = queries.walletOf(owner).id().value();
+        Long count = jdbc.queryForObject(
+                "SELECT count(*) FROM outbox_events WHERE event_type = ? AND aggregate_id = ?",
+                Long.class, eventType, walletId);
         return count == null ? 0 : count;
     }
 }

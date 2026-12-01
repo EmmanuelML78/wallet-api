@@ -8,6 +8,7 @@ import io.github.emmanuelml78.walletapi.wallet.application.port.in.WalletQueries
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.DepositRepository;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.LedgerRepository;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.TransferRepository;
+import io.github.emmanuelml78.walletapi.wallet.application.port.out.WalletEventOutbox;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.WalletRepository;
 import io.github.emmanuelml78.walletapi.wallet.application.service.DepositMoneyService;
 import io.github.emmanuelml78.walletapi.wallet.application.service.OpenWalletService;
@@ -36,17 +37,17 @@ class WalletConfiguration {
 
     @Bean
     DepositMoneyUseCase depositMoneyUseCase(WalletRepository wallets, DepositRepository deposits,
-                                            LedgerRepository ledger, Clock clock,
+                                            LedgerRepository ledger, WalletEventOutbox events, Clock clock,
                                             TransactionalExecutor transactions) {
-        DepositMoneyService service = new DepositMoneyService(wallets, deposits, ledger, clock);
+        DepositMoneyService service = new DepositMoneyService(wallets, deposits, ledger, events, clock);
         return command -> transactions.execute(() -> service.deposit(command));
     }
 
     @Bean
     TransferMoneyUseCase transferMoneyUseCase(WalletRepository wallets, TransferRepository transfers,
-                                              LedgerRepository ledger, Clock clock,
+                                              LedgerRepository ledger, WalletEventOutbox events, Clock clock,
                                               TransactionalExecutor transactions) {
-        TransferMoneyService service = new TransferMoneyService(wallets, transfers, ledger, clock);
+        TransferMoneyService service = new TransferMoneyService(wallets, transfers, ledger, events, clock);
         return command -> transactions.execute(() -> service.transfer(command));
     }
 

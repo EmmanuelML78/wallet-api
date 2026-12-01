@@ -15,6 +15,7 @@ up and send money to each other. Every movement is **idempotent**, recorded in a
 - Domain and use cases in plain Java: no Spring or JPA imports, enforced by ArchUnit tests.
 - Money never goes negative and is never lost, even with 20 simultaneous transfers (tested against real PostgreSQL).
 - Retried requests with the same `Idempotency-Key` are replayed, never applied twice.
+- Every deposit and transfer records a domain event in a **transactional outbox**, so no event is lost and none is emitted for a rolled-back change.
 - Consistent [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) errors with a stable `code`.
 - Stateless JWT security, OpenAPI docs, Flyway migrations, multi-stage Docker image, Kubernetes manifests and CI.
 
@@ -140,13 +141,13 @@ flowchart LR
         PIN(["Input ports<br/>TransferMoneyUseCase, ..."])
         SVC["Use case services<br/>TransferMoneyService, ..."]
         DOM["Domain model<br/>Wallet, Money, Transfer, LedgerEntry"]
-        POUT(["Output ports<br/>WalletRepository, TokenIssuer, ..."])
+        POUT(["Output ports<br/>WalletRepository, WalletEventOutbox, TokenIssuer, ..."])
         PIN --> SVC --> DOM
         SVC --> POUT
     end
 
     subgraph OUT["Outbound adapters"]
-        JPA["JPA adapters<br/>+ Flyway"]
+        JPA["JPA adapters<br/>+ outbox, Flyway"]
         SEC["BCrypt, JWT"]
     end
 
@@ -164,17 +165,18 @@ implement them. Spring only appears at the edges and in the wiring.
 ```
 src/main/java/io/github/emmanuelml78/walletapi
 ├── wallet/                    ← feature: wallets, deposits, transfers, ledger
-│   ├── domain/                  Wallet, Money, Transfer, rules and errors
+│   ├── domain/                  Wallet, Money, Transfer, events, rules and errors
 │   ├── application/
 │   │   ├── port/in/             use case interfaces + commands
-│   │   ├── port/out/            repository interfaces
+│   │   ├── port/out/            repository and outbox interfaces
 │   │   └── service/             use case implementations
 │   └── infrastructure/
 │       ├── web/                 REST controllers and DTOs
 │       ├── persistence/         JPA entities, Spring Data, adapters
+│       ├── outbox/              maps wallet events to outbox rows (JSON contract)
 │       └── config/              wiring (composition root)
 ├── identity/                  ← feature: registration and tokens (same layout)
-└── shared/                    ← cross-cutting: base error, transactions, security, error handling
+└── shared/                    ← cross-cutting: base error, transactions, outbox table, security, error handling
 ```
 
 The two features never import each other (checked by ArchUnit). The wallet only
@@ -221,6 +223,18 @@ finds the first transfer and replays it.
 and the stored request is compared with the retry: same payload → replay
 (`200`, `Idempotent-Replayed: true`); different payload → `409`.
 
+**Transactional outbox for domain events.** Deposits and transfers produce
+`MoneyDeposited` and `MoneyTransferred` events for other services. Writing the
+change to PostgreSQL and then publishing to a broker would be a *dual write*: a
+crash between the two loses the event, and publishing first can announce a
+transfer that later rolls back. Instead, the use case stores the event in the
+`outbox_events` table **in the same transaction** as the balances, so both commit
+or neither does. A separate relay will read pending rows and publish them, which
+makes delivery **at-least-once**: each event carries an `eventId` so consumers can
+drop duplicates. A replayed idempotent request records no new event. The JSON
+payload is built from explicit message records, not the domain classes, because
+it is a public contract; amounts are strings with two decimals.
+
 **Ledger with `balance_after`.** Each balance change writes an append-only entry
 with the resulting balance, so the history explains the current balance. A full
 double-entry ledger (every movement as balanced debit and credit accounts) would
@@ -254,7 +268,8 @@ idempotency guarantees.
 | Use cases    | Services with **in-memory adapters** (no mocks, no Spring) | JUnit 5                    |
 | Architecture | Domain/application are framework-free; features are independent | ArchUnit              |
 | Integration  | Full HTTP flows, security, Problem Details         | Spring Boot test, RestClient, Testcontainers |
-| Concurrency  | 20 simultaneous transfers; 20 retries with the same key | Testcontainers PostgreSQL     |
+| Concurrency  | 20 simultaneous transfers; 20 retries with the same key (one event per transfer) | Testcontainers PostgreSQL |
+| Outbox       | Event rows and JSON payload; no event on failure or replay | Testcontainers PostgreSQL     |
 
 ```bash
 ./mvnw test     # fast: unit + architecture tests (no Docker)

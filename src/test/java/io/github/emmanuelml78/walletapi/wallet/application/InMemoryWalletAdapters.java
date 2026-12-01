@@ -3,12 +3,14 @@ package io.github.emmanuelml78.walletapi.wallet.application;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.DepositRepository;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.LedgerRepository;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.TransferRepository;
+import io.github.emmanuelml78.walletapi.wallet.application.port.out.WalletEventOutbox;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.WalletRepository;
 import io.github.emmanuelml78.walletapi.wallet.domain.Deposit;
 import io.github.emmanuelml78.walletapi.wallet.domain.IdempotencyKey;
 import io.github.emmanuelml78.walletapi.wallet.domain.LedgerEntry;
 import io.github.emmanuelml78.walletapi.wallet.domain.Transfer;
 import io.github.emmanuelml78.walletapi.wallet.domain.Wallet;
+import io.github.emmanuelml78.walletapi.wallet.domain.WalletEvent;
 import io.github.emmanuelml78.walletapi.wallet.domain.WalletId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,6 +33,7 @@ public final class InMemoryWalletAdapters {
     public final Deposits deposits = new Deposits();
     public final Transfers transfers = new Transfers();
     public final Ledger ledger = new Ledger();
+    public final Events events = new Events();
 
     public static final class Wallets implements WalletRepository {
 
@@ -111,6 +114,16 @@ public final class InMemoryWalletAdapters {
                     .toList();
             List<LedgerEntry> slice = entries.stream().skip((long) page * size).limit(size).toList();
             return new LedgerPage(slice, page, size, entries.size());
+        }
+    }
+
+    public static final class Events implements WalletEventOutbox {
+
+        public final List<WalletEvent> all = new ArrayList<>();
+
+        @Override
+        public void add(WalletEvent event) {
+            all.add(event);
         }
     }
 }

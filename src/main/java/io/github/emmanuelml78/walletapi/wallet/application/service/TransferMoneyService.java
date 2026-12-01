@@ -3,11 +3,13 @@ package io.github.emmanuelml78.walletapi.wallet.application.service;
 import io.github.emmanuelml78.walletapi.wallet.application.port.in.TransferMoneyUseCase;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.LedgerRepository;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.TransferRepository;
+import io.github.emmanuelml78.walletapi.wallet.application.port.out.WalletEventOutbox;
 import io.github.emmanuelml78.walletapi.wallet.application.port.out.WalletRepository;
 import io.github.emmanuelml78.walletapi.wallet.domain.IdempotencyKey;
 import io.github.emmanuelml78.walletapi.wallet.domain.IdempotencyKeyReusedException;
 import io.github.emmanuelml78.walletapi.wallet.domain.LedgerEntry;
 import io.github.emmanuelml78.walletapi.wallet.domain.Money;
+import io.github.emmanuelml78.walletapi.wallet.domain.MoneyTransferred;
 import io.github.emmanuelml78.walletapi.wallet.domain.Transfer;
 import io.github.emmanuelml78.walletapi.wallet.domain.Wallet;
 import io.github.emmanuelml78.walletapi.wallet.domain.WalletId;
@@ -28,12 +30,15 @@ public class TransferMoneyService implements TransferMoneyUseCase {
     private final WalletRepository wallets;
     private final TransferRepository transfers;
     private final LedgerRepository ledger;
+    private final WalletEventOutbox events;
     private final Clock clock;
 
-    public TransferMoneyService(WalletRepository wallets, TransferRepository transfers, LedgerRepository ledger, Clock clock) {
+    public TransferMoneyService(WalletRepository wallets, TransferRepository transfers, LedgerRepository ledger,
+                                WalletEventOutbox events, Clock clock) {
         this.wallets = wallets;
         this.transfers = transfers;
         this.ledger = ledger;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -65,6 +70,7 @@ public class TransferMoneyService implements TransferMoneyUseCase {
         transfers.add(transfer);
         ledger.append(debit);
         ledger.append(credit);
+        events.add(MoneyTransferred.of(transfer));
         return new TransferResult(transfer, source.balance(), false);
     }
 }
