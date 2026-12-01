@@ -17,6 +17,7 @@ up and send money to each other. Every movement is **idempotent**, recorded in a
 - Retried requests with the same `Idempotency-Key` are replayed, never applied twice.
 - Every deposit and transfer records a domain event in a **transactional outbox**, so no event is lost and none is emitted for a rolled-back change.
 - A relay publishes those events to **Amazon EventBridge** (tested end to end against LocalStack, routed to SQS); several replicas can run it at once without sending an event twice.
+- Those events feed a second service, [activity-service](https://github.com/EmmanuelML78/activity-service) (Spring WebFlux, SQS, DynamoDB), which serves each user their activity feed, live over Server-Sent Events.
 - Consistent [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) errors with a stable `code`.
 - Stateless JWT security, OpenAPI docs, Flyway migrations, multi-stage Docker image, Kubernetes manifests and CI.
 
@@ -47,6 +48,8 @@ docker compose --profile aws up -d
 OUTBOX_RELAY_ENABLED=true AWS_ENDPOINT_URL=http://localhost:4566 AWS_REGION=us-east-1   AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 # ...make a deposit, then read the event:
 docker exec wallet-api-localstack awslocal sqs receive-message   --queue-url http://localhost:4566/000000000000/wallet-activity
+# ...or, instead of reading the queue by hand, run activity-service against the same
+# LocalStack (see its README) and watch the event arrive in the user's feed.
 
 # No local database at all: a throwaway PostgreSQL via Testcontainers
 ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=local
@@ -192,6 +195,31 @@ src/main/java/io/github/emmanuelml78/walletapi
 
 The two features never import each other (checked by ArchUnit). The wallet only
 knows the caller's user id, taken from the JWT subject.
+
+### Who consumes the events
+
+wallet-api publishes events without knowing who reads them. Today the consumer is
+[activity-service](https://github.com/EmmanuelML78/activity-service), a separate
+reactive service that builds each user's activity feed:
+
+```mermaid
+flowchart LR
+    subgraph WA["wallet-api (this repo)"]
+        UC["Deposit / transfer"] --> OB[(outbox_events)]
+        OB --> RL["Outbox relay"]
+    end
+    RL -- PutEvents --> EB[[EventBridge bus<br/>wallet-events]]
+    EB -- "rule: source = wallet-api" --> Q[[SQS queue<br/>wallet-activity]]
+    Q --> AS["activity-service<br/>WebFlux"]
+    AS --> DDB[(DynamoDB<br/>wallet-activity)]
+    U(("User")) -- "GET /api/activity<br/>SSE stream" --> AS
+```
+
+The two services share **no code and no database**. They agree only on two
+contracts: the JSON of the events (documented in the outbox decision below) and
+the JWT that wallet-api issues, which activity-service validates to know whose
+feed to return. A new consumer only needs a new EventBridge rule; wallet-api
+does not change.
 
 ---
 
