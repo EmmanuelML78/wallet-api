@@ -16,6 +16,7 @@ up and send money to each other. Every movement is **idempotent**, recorded in a
 - Money never goes negative and is never lost, even with 20 simultaneous transfers (tested against real PostgreSQL).
 - Retried requests with the same `Idempotency-Key` are replayed, never applied twice.
 - Every deposit and transfer records a domain event in a **transactional outbox**, so no event is lost and none is emitted for a rolled-back change.
+- A relay publishes those events to **Amazon EventBridge** (tested end to end against LocalStack, routed to SQS); several replicas can run it at once without sending an event twice.
 - Consistent [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) errors with a stable `code`.
 - Stateless JWT security, OpenAPI docs, Flyway migrations, multi-stage Docker image, Kubernetes manifests and CI.
 
@@ -40,6 +41,12 @@ Other ways to run it:
 ```bash
 # Everything in containers (API + PostgreSQL)
 docker compose --profile app up -d --build
+
+# Publish events to EventBridge on LocalStack (bus "wallet-events" routed to SQS queue "wallet-activity")
+docker compose --profile aws up -d
+OUTBOX_RELAY_ENABLED=true AWS_ENDPOINT_URL=http://localhost:4566 AWS_REGION=us-east-1   AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+# ...make a deposit, then read the event:
+docker exec wallet-api-localstack awslocal sqs receive-message   --queue-url http://localhost:4566/000000000000/wallet-activity
 
 # No local database at all: a throwaway PostgreSQL via Testcontainers
 ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=local
@@ -149,14 +156,18 @@ flowchart LR
     subgraph OUT["Outbound adapters"]
         JPA["JPA adapters<br/>+ outbox, Flyway"]
         SEC["BCrypt, JWT"]
+        RELAY["Outbox relay"]
     end
 
     DB[(PostgreSQL)]
+    EB[[Amazon EventBridge]]
 
     REST --> PIN
     JPA -. implements .-> POUT
     SEC -. implements .-> POUT
     JPA --> DB
+    RELAY -- "reads outbox_events" --> DB
+    RELAY -- "PutEvents" --> EB
 ```
 
 Dependencies point **inwards**. The core declares the ports it needs; adapters
@@ -176,7 +187,7 @@ src/main/java/io/github/emmanuelml78/walletapi
 │       ├── outbox/              maps wallet events to outbox rows (JSON contract)
 │       └── config/              wiring (composition root)
 ├── identity/                  ← feature: registration and tokens (same layout)
-└── shared/                    ← cross-cutting: base error, transactions, outbox table, security, error handling
+└── shared/                    ← cross-cutting: base error, transactions, outbox + relay, security, error handling
 ```
 
 The two features never import each other (checked by ArchUnit). The wallet only
@@ -229,11 +240,33 @@ change to PostgreSQL and then publishing to a broker would be a *dual write*: a
 crash between the two loses the event, and publishing first can announce a
 transfer that later rolls back. Instead, the use case stores the event in the
 `outbox_events` table **in the same transaction** as the balances, so both commit
-or neither does. A separate relay will read pending rows and publish them, which
+or neither does. A separate relay reads pending rows and publishes them, which
 makes delivery **at-least-once**: each event carries an `eventId` so consumers can
 drop duplicates. A replayed idempotent request records no new event. The JSON
 payload is built from explicit message records, not the domain classes, because
 it is a public contract; amounts are strings with two decimals.
+
+**Outbox relay with `SELECT ... FOR UPDATE SKIP LOCKED`.** A scheduled relay
+locks a batch of pending rows, sends them to EventBridge with `PutEvents` (at
+most 10 entries per call) and stamps `published_at` on the accepted ones, all in
+one transaction. `SKIP LOCKED` lets every replica run the relay: rows locked by
+one relay are skipped by the others instead of waited for, so there is no leader
+election and no event is sent twice by two relays. `PutEvents` can partially
+fail, so only the entries EventBridge accepted are marked; the rest are retried
+on the next run. Trade-offs: the network call happens while the rows are locked
+(fine for small batches); a crash after publishing but before the commit sends
+the batch again (hence at-least-once and `eventId`); relays running in parallel
+can deliver events out of order, so consumers must not rely on ordering; and an
+event EventBridge rejects forever is retried forever (a retry counter with a
+dead-letter state would be the next step). The relay is off by default
+(`OUTBOX_RELAY_ENABLED`), so the API runs with nothing but PostgreSQL; events
+simply wait in the outbox.
+
+**LocalStack pinned to 4.14.0.** Since March 2026, new LocalStack images require
+an account token. Tests and `compose.yaml` pin 4.14.0, the last image that runs
+without one, so the project stays free to run. It no longer gets updates, which is
+acceptable for a test emulator; the production code only talks to the standard
+AWS SDK and does not depend on it.
 
 **Ledger with `balance_after`.** Each balance change writes an append-only entry
 with the resulting balance, so the history explains the current balance. A full
@@ -270,6 +303,8 @@ idempotency guarantees.
 | Integration  | Full HTTP flows, security, Problem Details         | Spring Boot test, RestClient, Testcontainers |
 | Concurrency  | 20 simultaneous transfers; 20 retries with the same key (one event per transfer) | Testcontainers PostgreSQL |
 | Outbox       | Event rows and JSON payload; no event on failure or replay | Testcontainers PostgreSQL     |
+| Relay        | Two relays at once send each event once; rejected events stay pending; broker failure marks nothing | Testcontainers PostgreSQL |
+| EventBridge  | Deposit → outbox → relay → EventBridge → SQS; `PutEvents` batching and partial failures | Testcontainers LocalStack, fake client |
 
 ```bash
 ./mvnw test     # fast: unit + architecture tests (no Docker)
@@ -284,6 +319,12 @@ idempotency guarantees.
 | `DB_USERNAME` | `wallet`                                  |                                     |
 | `DB_PASSWORD` | `wallet`                                  |                                     |
 | `JWT_SECRET`  | none (required)                           | At least 32 characters; the app refuses to start without it |
+| `OUTBOX_RELAY_ENABLED` | `false`                          | Publish outbox events to EventBridge |
+| `EVENT_BUS_NAME` | `wallet-events`                        | Target EventBridge bus              |
+| `AWS_REGION`, `AWS_ENDPOINT_URL` | SDK defaults           | Set the endpoint only for an emulator such as LocalStack |
+
+AWS credentials come from the SDK's default chain (environment, profile, or the
+pod's IAM role on EKS); they are never part of the application config.
 
 Health probes: `/actuator/health/liveness` and `/actuator/health/readiness`.
 
@@ -296,8 +337,9 @@ Health probes: `/actuator/health/liveness` and `/actuator/health/readiness`.
 ## Tech stack
 
 Java 25 · Spring Boot 4.2 (Web MVC, Data JPA, Security, Validation, Actuator) ·
-PostgreSQL 18 · Flyway · springdoc-openapi · JUnit 5 · AssertJ · ArchUnit ·
-Testcontainers · Docker · Kubernetes · GitHub Actions
+PostgreSQL 18 · Flyway · AWS SDK v2 (EventBridge) · springdoc-openapi · JUnit 5 ·
+AssertJ · ArchUnit · Awaitility · Testcontainers (PostgreSQL, LocalStack) · Docker ·
+Kubernetes · GitHub Actions
 
 ## License
 

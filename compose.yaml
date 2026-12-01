@@ -1,6 +1,7 @@
 # Local development.
 #   Database only (run the app with Maven):  docker compose up -d
 #   Database + API container:                docker compose --profile app up -d --build
+#   + EventBridge/SQS emulator (LocalStack):  add --profile aws
 services:
   postgres:
     image: postgres:18-alpine
@@ -33,8 +34,26 @@ services:
       DB_PASSWORD: wallet
       # Development-only secret. Use a real secret manager in any shared environment.
       JWT_SECRET: compose-development-secret-change-me-0123456789
+      # The relay publishes to LocalStack when the "aws" profile is also up.
+      OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-false}
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
     ports:
       - "8080:8080"
+
+  # LocalStack 4.14.0 is the last image that runs without an account token.
+  localstack:
+    profiles: ["aws"]
+    image: localstack/localstack:4.14.0
+    container_name: wallet-api-localstack
+    environment:
+      SERVICES: events,sqs
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
 
 volumes:
   wallet-data:

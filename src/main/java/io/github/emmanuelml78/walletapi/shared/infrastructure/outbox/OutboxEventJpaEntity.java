@@ -49,4 +49,16 @@ public class OutboxEventJpaEntity {
         entity.occurredAt = occurredAt;
         return entity;
     }
+
+    UUID id() {
+        return id;
+    }
+
+    OutboxMessage toMessage() {
+        return new OutboxMessage(id, eventType, aggregateId, payload, occurredAt);
+    }
+
+    void markPublished(Instant when) {
+        this.publishedAt = when;
+    }
 }
