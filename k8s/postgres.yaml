@@ -1,0 +1,75 @@
+# PostgreSQL for a LOCAL cluster. Data lives in a PersistentVolumeClaim, so it
+# survives pod restarts. In production you would use a managed database
+# (RDS, Cloud SQL, Azure Database) instead of running Postgres in the cluster.
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wallet-postgres-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wallet-postgres
+  labels:
+    app: wallet-postgres
+spec:
+  replicas: 1
+  # Recreate, not RollingUpdate: two Postgres pods must never share one volume.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wallet-postgres
+  template:
+    metadata:
+      labels:
+        app: wallet-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: wallet
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wallet-api-secret
+                  key: DB_USERNAME
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wallet-api-secret
+                  key: DB_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d wallet"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: wallet-postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wallet-postgres
+spec:
+  selector:
+    app: wallet-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

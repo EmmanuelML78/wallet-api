@@ -1,0 +1,21 @@
+# Configuration for the API, split by sensitivity:
+# - ConfigMap: plain settings, safe to read.
+# - Secret: credentials. Values here are for a LOCAL cluster only; in a real
+#   environment they come from a secret manager (e.g. External Secrets, Vault).
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wallet-api-config
+data:
+  DB_URL: jdbc:postgresql://wallet-postgres:5432/wallet
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wallet-api-secret
+type: Opaque
+stringData:
+  DB_USERNAME: wallet
+  DB_PASSWORD: wallet
+  JWT_SECRET: k8s-local-development-secret-change-me-0123456789
