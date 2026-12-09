@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Private keys (e.g. the JWT signing key) never go into git.
+*.pem

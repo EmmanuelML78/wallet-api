@@ -23,4 +23,4 @@ type: Opaque
 stringData:
   DB_USERNAME: wallet
   DB_PASSWORD: wallet
-  JWT_SECRET: k8s-local-development-secret-change-me-0123456789
+  # The JWT signing key lives in its own Secret, wallet-api-jwt (see k8s/README.md).

@@ -25,8 +25,12 @@ spring:
 wallet:
   security:
     jwt:
-      # Required. HMAC-SHA256 key, at least 32 bytes. Never commit a real secret.
-      secret: ${JWT_SECRET:}
+      # Required anywhere but local runs: RSA private key, PKCS#8 PEM. Keep it in a
+      # secret manager; other services verify tokens with the public key at
+      # /.well-known/jwks.json and never see this one.
+      private-key: ${JWT_PRIVATE_KEY:}
+      # Local runs and tests only: sign with a throwaway key generated at startup.
+      generate-key: ${JWT_GENERATE_KEY:false}
       issuer: wallet-api
       ttl: 1h
   outbox:

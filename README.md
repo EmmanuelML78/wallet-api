@@ -21,7 +21,7 @@ up and send money to each other. Every movement is **idempotent**, recorded in a
 - **Distributed tracing** with OpenTelemetry: one trace follows a deposit from the HTTP request, through the outbox and EventBridge, into activity-service (viewable in Jaeger).
 - **Prometheus metrics** that answer "is the relay stuck?": the outbox backlog and the age of its oldest event, served on a separate management port that clients never reach.
 - Consistent [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) errors with a stable `code`.
-- Stateless JWT security, OpenAPI docs, Flyway migrations, multi-stage Docker image, Kubernetes manifests and CI.
+- Stateless JWT security (RS256, public key published as a JWKS), OpenAPI docs, Flyway migrations, multi-stage Docker image, Kubernetes manifests and CI.
 
 ---
 
@@ -33,7 +33,7 @@ You need **JDK 25** and **Docker**.
 # 1. Start PostgreSQL
 docker compose up -d
 
-# 2. Run the API (the "local" profile provides a development JWT secret)
+# 2. Run the API (the "local" profile signs tokens with a key generated at startup)
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
@@ -345,11 +345,22 @@ be the next step for accounting-grade reporting; it is out of scope here.
 amounts with more precision than the currency allows are rejected instead of
 silently rounded.
 
-**Simple JWT, not an identity provider.** Tokens are HS256-signed with a shared
-secret through Spring Security's OAuth2 resource server (no hand-written JWT
-parsing). It fits a single service; with several services, asymmetric keys or an
-identity provider such as Keycloak would be the better choice. There are no
-refresh tokens or roles, on purpose.
+**Asymmetric JWT: only wallet-api can sign.** Tokens are signed with an RSA
+private key (RS256) through Spring Security's OAuth2 support, with no hand-written
+JWT parsing. The public half is published at `/.well-known/jwks.json`, and
+activity-service verifies tokens with it. With a shared HMAC secret, any service
+that can *verify* a token can also *mint* one, so a leak in any consumer would
+compromise them all. With RS256 the private key lives in one place.
+- Each token carries a key id (`kid`): the key's RFC 7638 thumbprint, so a new key
+  always gets a new id. A consumer that sees an unknown `kid` refetches the JWKS,
+  which is how a rotated key is picked up without restarting anything. This was
+  checked end to end: after wallet-api restarted with a new key, activity-service
+  accepted the new tokens and rejected the old ones.
+- The decoder accepts RS256 only, so the old HS256 tokens, or a token that names
+  another algorithm, are rejected.
+- This is still not an identity provider: there are no refresh tokens or roles, on
+  purpose. Keycloak or a managed IdP would be the next step past this project's
+  scope.
 
 **Login does not reveal which emails exist.** Unknown email and wrong password
 return the same error, and both paths run a BCrypt comparison so response times
@@ -368,7 +379,7 @@ idempotency guarantees.
 | Domain       | `Money`, `Wallet`, `Transfer`, value objects      | JUnit 5, AssertJ                    |
 | Use cases    | Services with **in-memory adapters** (no mocks, no Spring) | JUnit 5                    |
 | Architecture | Domain/application are framework-free; features are independent | ArchUnit              |
-| Integration  | Full HTTP flows, security, Problem Details         | Spring Boot test, RestClient, Testcontainers |
+| Integration  | Full HTTP flows, security, RS256 tokens verified through the JWKS, Problem Details | Spring Boot test, RestClient, Testcontainers |
 | Concurrency  | 20 simultaneous transfers; 20 retries with the same key (one event per transfer) | Testcontainers PostgreSQL |
 | Outbox       | Event rows and JSON payload; no event on failure or replay | Testcontainers PostgreSQL     |
 | Relay        | Two relays at once send each event once; rejected events stay pending; broker failure marks nothing | Testcontainers PostgreSQL |
@@ -388,7 +399,8 @@ idempotency guarantees.
 | `DB_URL`      | `jdbc:postgresql://localhost:5432/wallet` |                                     |
 | `DB_USERNAME` | `wallet`                                  |                                     |
 | `DB_PASSWORD` | `wallet`                                  |                                     |
-| `JWT_SECRET`  | none (required)                           | At least 32 characters; the app refuses to start without it |
+| `JWT_PRIVATE_KEY`  | none (required)                      | RSA private key, PKCS#8 PEM (`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`); the app refuses to start without it |
+| `JWT_GENERATE_KEY` | `false`                              | `true` signs with a key generated at startup: local runs only, tokens die on restart |
 | `OUTBOX_RELAY_ENABLED` | `false`                          | Publish outbox events to EventBridge |
 | `EVENT_BUS_NAME` | `wallet-events`                        | Target EventBridge bus              |
 | `AWS_REGION`, `AWS_ENDPOINT_URL` | SDK defaults           | Set the endpoint only for an emulator such as LocalStack |

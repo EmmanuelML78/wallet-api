@@ -5,7 +5,7 @@ import io.github.emmanuelml78.walletapi.identity.domain.User;
 import io.github.emmanuelml78.walletapi.shared.infrastructure.security.JwtProperties;
 import java.time.Clock;
 import java.time.Instant;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -36,7 +36,8 @@ class JwtTokenIssuer implements TokenIssuer {
                 .subject(user.id().toString())
                 .claim("email", user.email().value())
                 .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        // The encoder adds the key id (kid) of its only key, which consumers use to pick the JWKS entry.
+        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).build();
         String token = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
         return new AccessToken(token, expiresAt);
     }

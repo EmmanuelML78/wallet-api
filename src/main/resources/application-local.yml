@@ -2,4 +2,5 @@
 wallet:
   security:
     jwt:
-      secret: local-development-secret-change-me-0123456789
+      # A throwaway key per run: tokens from a previous run stop working after a restart.
+      generate-key: true

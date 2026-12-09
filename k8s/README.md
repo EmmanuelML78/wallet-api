@@ -35,13 +35,19 @@ docker build -t wallet-api:local .
 #    - minikube:  minikube image load wallet-api:local
 #    - kind:      kind load docker-image wallet-api:local
 
-# 3. Apply the manifests
+# 3. Create the key that signs JWTs, once. Both replicas use it, so a token from
+#    one pod is valid on the other. Never commit this file.
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem
+kubectl create secret generic wallet-api-jwt --from-file=JWT_PRIVATE_KEY=jwt-private.pem
+rm jwt-private.pem
+
+# 4. Apply the manifests
 kubectl apply -f k8s/
 
-# 4. Wait until every pod is Running and Ready
+# 5. Wait until every pod is Running and Ready
 kubectl get pods -w
 
-# 5. Reach the API from your machine
+# 6. Reach the API from your machine
 kubectl port-forward svc/wallet-api 8080:8080
 ```
 
