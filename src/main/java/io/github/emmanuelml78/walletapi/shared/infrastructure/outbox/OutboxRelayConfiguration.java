@@ -1,6 +1,7 @@
 package io.github.emmanuelml78.walletapi.shared.infrastructure.outbox;
 
 import io.github.emmanuelml78.walletapi.shared.infrastructure.outbox.eventbridge.EventBridgeOutboxPublisher;
+import io.micrometer.observation.ObservationPredicate;
 import java.net.URI;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -8,6 +9,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.support.ScheduledTaskObservationContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.regions.Region;
@@ -51,5 +53,15 @@ class OutboxRelayConfiguration {
                             OutboxPublisher publisher, Clock clock, OutboxProperties properties) {
         return new OutboxRelay(repository, new TransactionTemplate(transactionManager), publisher, clock,
                 properties.relay().batchSize());
+    }
+
+    /**
+     * The relay runs every second; a trace per run would bury the traces of real
+     * requests. The events it publishes already carry the trace that recorded them.
+     */
+    @Bean
+    ObservationPredicate skipOutboxRelayRuns() {
+        return (name, context) -> !(context instanceof ScheduledTaskObservationContext task
+                && OutboxRelay.class.isAssignableFrom(task.getTargetClass()));
     }
 }
