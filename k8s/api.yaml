@@ -20,6 +20,11 @@ spec:
     metadata:
       labels:
         app: wallet-api
+      # Common convention for Prometheus pod discovery: where to scrape metrics.
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8090"
+        prometheus.io/path: /actuator/prometheus
     spec:
       containers:
         - name: api
@@ -30,6 +35,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            # Actuator: probes and Prometheus metrics. Not in the Service below,
+            # so it is reachable inside the cluster only.
+            - name: management
+              containerPort: 8090
           envFrom:
             - configMapRef:
                 name: wallet-api-config
@@ -42,20 +51,20 @@ spec:
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: management
             periodSeconds: 2
             failureThreshold: 30
           # livenessProbe: failing means the process is stuck -> restart the pod.
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: management
             periodSeconds: 10
           # readinessProbe: failing means "do not send me traffic right now".
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
-              port: http
+              port: management
             periodSeconds: 5
 
           resources:

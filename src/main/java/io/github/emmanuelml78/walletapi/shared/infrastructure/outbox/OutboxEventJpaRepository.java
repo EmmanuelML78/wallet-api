@@ -1,5 +1,6 @@
 package io.github.emmanuelml78.walletapi.shared.infrastructure.outbox;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,4 +21,10 @@ interface OutboxEventJpaRepository extends JpaRepository<OutboxEventJpaEntity, U
             LIMIT :limit
             FOR UPDATE SKIP LOCKED""", nativeQuery = true)
     List<OutboxEventJpaEntity> lockPending(@Param("limit") int limit);
+
+    long countByPublishedAtIsNull();
+
+    /** When the oldest pending event happened, or {@code null} when nothing is pending. */
+    @Query("SELECT MIN(e.occurredAt) FROM OutboxEventJpaEntity e WHERE e.publishedAt IS NULL")
+    Instant oldestPendingOccurredAt();
 }
