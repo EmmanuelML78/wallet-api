@@ -31,7 +31,9 @@ import org.springframework.security.web.SecurityFilterChain;
 class SecurityConfiguration {
 
     private static final String[] PUBLIC_PATHS = {
-            "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health/**", "/error"
+            "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health/**", "/error",
+            // Actuator is served only on the management port, which the public Service never exposes.
+            "/actuator/prometheus"
     };
 
     @Bean

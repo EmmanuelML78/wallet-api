@@ -44,10 +44,20 @@ wallet:
       endpoint: ${AWS_ENDPOINT_URL:}
 
 management:
+  otlp:
+    metrics:
+      export:
+        # The OpenTelemetry starter also pushes metrics over OTLP by default. Metrics
+        # are pulled by Prometheus instead; OTLP carries traces only.
+        enabled: false
+  server:
+    # Actuator (health probes, metrics) on its own port: Prometheus and Kubernetes
+    # reach it inside the cluster, and the public Service never exposes it.
+    port: ${MANAGEMENT_PORT:8090}
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:

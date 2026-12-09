@@ -19,6 +19,7 @@ up and send money to each other. Every movement is **idempotent**, recorded in a
 - A relay publishes those events to **Amazon EventBridge** (tested end to end against LocalStack, routed to SQS); several replicas can run it at once without sending an event twice.
 - Those events feed a second service, [activity-service](https://github.com/EmmanuelML78/activity-service) (Spring WebFlux, SQS, DynamoDB), which serves each user their activity feed, live over Server-Sent Events.
 - **Distributed tracing** with OpenTelemetry: one trace follows a deposit from the HTTP request, through the outbox and EventBridge, into activity-service (viewable in Jaeger).
+- **Prometheus metrics** that answer "is the relay stuck?": the outbox backlog and the age of its oldest event, served on a separate management port that clients never reach.
 - Consistent [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) errors with a stable `code`.
 - Stateless JWT security, OpenAPI docs, Flyway migrations, multi-stage Docker image, Kubernetes manifests and CI.
 
@@ -52,7 +53,8 @@ docker exec wallet-api-localstack awslocal sqs receive-message   --queue-url htt
 # ...or, instead of reading the queue by hand, run activity-service against the same
 # LocalStack (see its README) and watch the event arrive in the user's feed.
 
-# See traces in Jaeger (http://localhost:16686): start it and add the "tracing" profile
+# Traces in Jaeger (http://localhost:16686) and metrics in Prometheus (http://localhost:9090):
+# start both and add the "tracing" profile. Prometheus scrapes the management port, 8090.
 docker compose --profile aws --profile observability up -d
 OUTBOX_RELAY_ENABLED=true AWS_ENDPOINT_URL=http://localhost:4566 AWS_REGION=us-east-1   AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test ./mvnw spring-boot:run -Dspring-boot.run.profiles=local,tracing
 
@@ -309,9 +311,24 @@ recorded it in the user's feed. Two choices keep it useful: the scheduled relay
 is not traced, because a trace per second would bury the real requests; and
 nothing is exported unless an OTLP endpoint is set (the `tracing` profile sets
 it), so the app never logs export errors when no collector is running. Sampling
-is 10 % by default (100 % in the `tracing` profile). Next steps would be
-spans for the relay's `PutEvents` calls linked to each event's trace, and
-metrics such as the number of pending outbox rows.
+is 10 % by default (100 % in the `tracing` profile). A next step would be
+spans for the relay's `PutEvents` calls linked to each event's trace.
+
+**Metrics: alert on the age, not the count.** Prometheus scrapes
+`/actuator/prometheus`, which adds two gauges to Spring's HTTP, JVM and database
+pool metrics. `wallet_outbox_pending` is how many events wait to be published,
+and `wallet_outbox_oldest_pending_age_seconds` is how long the oldest one has
+waited. A few pending events are normal between relay runs; an age that keeps
+growing means the relay is stuck or the broker keeps rejecting an event (the
+"retried forever" case above), so that is the one to alert on, for example
+`wallet_outbox_oldest_pending_age_seconds > 60`. Both are read from the database at
+scrape time, so they are right across replicas and also while the relay is off.
+Stopping LocalStack shows it: the age climbs by a second per second, and drops
+to zero once the relay drains the outbox. The metrics are served on a **separate
+management port (8090)** with the health probes: Prometheus and Kubernetes reach
+it inside the cluster, while the Service exposes only 8080, so internal numbers
+never reach clients. The OpenTelemetry starter would also push metrics over OTLP;
+that is turned off, because Prometheus pulls them.
 
 **LocalStack pinned to 4.14.0.** Since March 2026, new LocalStack images require
 an account token. Tests and `compose.yaml` pin 4.14.0, the last image that runs
@@ -357,6 +374,7 @@ idempotency guarantees.
 | Relay        | Two relays at once send each event once; rejected events stay pending; broker failure marks nothing | Testcontainers PostgreSQL |
 | EventBridge  | Deposit → outbox → relay → EventBridge → SQS; `PutEvents` batching and partial failures | Testcontainers LocalStack, fake client |
 | Tracing      | Events recorded inside a trace carry its `traceparent`; relay runs are not traced | Micrometer Tracing test support |
+| Metrics      | Outbox gauges in the Prometheus scrape; served on the management port only; no OTLP push | Testcontainers PostgreSQL |
 
 ```bash
 ./mvnw test     # fast: unit + architecture tests (no Docker)
@@ -376,11 +394,13 @@ idempotency guarantees.
 | `AWS_REGION`, `AWS_ENDPOINT_URL` | SDK defaults           | Set the endpoint only for an emulator such as LocalStack |
 | `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | none (no export) | OTLP collector for traces, e.g. `http://jaeger:4318/v1/traces` |
 | `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` | `0.1`             | Share of requests that are traced |
+| `MANAGEMENT_PORT` | `8090`                                | Actuator: health probes and `/actuator/prometheus`. Must differ from the server port, or metrics become public |
 
 AWS credentials come from the SDK's default chain (environment, profile, or the
 pod's IAM role on EKS); they are never part of the application config.
 
-Health probes: `/actuator/health/liveness` and `/actuator/health/readiness`.
+Health probes: `/actuator/health/liveness` and `/actuator/health/readiness`, on the
+management port (8090).
 
 ## Deployment
 
@@ -392,7 +412,7 @@ Health probes: `/actuator/health/liveness` and `/actuator/health/readiness`.
 
 Java 25 · Spring Boot 4.2 (Web MVC, Data JPA, Security, Validation, Actuator) ·
 PostgreSQL 18 · Flyway · AWS SDK v2 (EventBridge) · OpenTelemetry (Micrometer
-Tracing, OTLP) · Jaeger · springdoc-openapi · JUnit 5 ·
+Tracing, OTLP) · Jaeger · Prometheus · springdoc-openapi · JUnit 5 ·
 AssertJ · ArchUnit · Awaitility · Testcontainers (PostgreSQL, LocalStack) · Docker ·
 Kubernetes · GitHub Actions
 
