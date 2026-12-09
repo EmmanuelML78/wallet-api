@@ -2,6 +2,7 @@
 #   Database only (run the app with Maven):  docker compose up -d
 #   Database + API container:                docker compose --profile app up -d --build
 #   + EventBridge/SQS emulator (LocalStack):  add --profile aws
+#   + Jaeger trace viewer:                    add --profile observability
 services:
   postgres:
     image: postgres:18-alpine
@@ -55,6 +56,16 @@ services:
       - "4566:4566"
     volumes:
       - ./localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+
+  # Receives traces over OTLP (HTTP 4318) and shows them at http://localhost:16686.
+  # Run the services with the "tracing" Spring profile to send them here.
+  jaeger:
+    profiles: ["observability"]
+    image: jaegertracing/jaeger:2.23.0
+    container_name: wallet-api-jaeger
+    ports:
+      - "16686:16686"
+      - "4318:4318"
 
 volumes:
   wallet-data:

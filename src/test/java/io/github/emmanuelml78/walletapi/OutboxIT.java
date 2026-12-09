@@ -15,12 +15,15 @@ import io.github.emmanuelml78.walletapi.wallet.application.port.in.TransferMoney
 import io.github.emmanuelml78.walletapi.wallet.application.port.in.TransferMoneyUseCase.TransferResult;
 import io.github.emmanuelml78.walletapi.wallet.domain.InsufficientFundsException;
 import io.github.emmanuelml78.walletapi.wallet.domain.Wallet;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -30,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * money movement leaves exactly one unpublished event row with a stable JSON
  * payload, and a failed operation leaves none.
  */
+@AutoConfigureTracing
 class OutboxIT extends IntegrationTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -39,6 +43,7 @@ class OutboxIT extends IntegrationTest {
     @Autowired DepositMoneyUseCase depositMoney;
     @Autowired TransferMoneyUseCase transferMoney;
     @Autowired JdbcTemplate jdbc;
+    @Autowired Tracer tracer;
 
     @Test
     void aDepositStoresAMoneyDepositedEvent() {
@@ -61,7 +66,26 @@ class OutboxIT extends IntegrationTest {
             assertThat(payload.get("amount").asString()).isEqualTo("1500.50");
             assertThat(payload.get("currency").asString()).isEqualTo("COP");
             assertThat(payload.get("occurredAt").asString()).isNotBlank();
+            assertThat(payload.has("traceparent")).as("no trace is active").isFalse();
         });
+    }
+
+    @Test
+    void anEventRecordedInsideATraceCarriesItsTraceparent() {
+        UUID alice = newUser();
+        Wallet wallet = openWallet.open(new OpenWalletCommand(alice, "COP"));
+        Span request = tracer.nextSpan().name("test request").start();
+
+        try (Tracer.SpanInScope ignored = tracer.withSpan(request)) {
+            depositMoney.deposit(new DepositCommand(alice, new BigDecimal("10"), "dep-1"));
+        } finally {
+            request.end();
+        }
+
+        JsonNode payload = JSON.readTree(outboxRowsFor(wallet.id().value()).getFirst().get("payload").toString());
+        // W3C trace context: version-traceId-parentSpanId-flags. A consumer continues this trace.
+        assertThat(payload.get("traceparent").asString())
+                .startsWith("00-" + request.context().traceId() + "-" + request.context().spanId() + "-");
     }
 
     @Test

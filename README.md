@@ -18,6 +18,7 @@ up and send money to each other. Every movement is **idempotent**, recorded in a
 - Every deposit and transfer records a domain event in a **transactional outbox**, so no event is lost and none is emitted for a rolled-back change.
 - A relay publishes those events to **Amazon EventBridge** (tested end to end against LocalStack, routed to SQS); several replicas can run it at once without sending an event twice.
 - Those events feed a second service, [activity-service](https://github.com/EmmanuelML78/activity-service) (Spring WebFlux, SQS, DynamoDB), which serves each user their activity feed, live over Server-Sent Events.
+- **Distributed tracing** with OpenTelemetry: one trace follows a deposit from the HTTP request, through the outbox and EventBridge, into activity-service (viewable in Jaeger).
 - Consistent [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) errors with a stable `code`.
 - Stateless JWT security, OpenAPI docs, Flyway migrations, multi-stage Docker image, Kubernetes manifests and CI.
 
@@ -50,6 +51,10 @@ OUTBOX_RELAY_ENABLED=true AWS_ENDPOINT_URL=http://localhost:4566 AWS_REGION=us-e
 docker exec wallet-api-localstack awslocal sqs receive-message   --queue-url http://localhost:4566/000000000000/wallet-activity
 # ...or, instead of reading the queue by hand, run activity-service against the same
 # LocalStack (see its README) and watch the event arrive in the user's feed.
+
+# See traces in Jaeger (http://localhost:16686): start it and add the "tracing" profile
+docker compose --profile aws --profile observability up -d
+OUTBOX_RELAY_ENABLED=true AWS_ENDPOINT_URL=http://localhost:4566 AWS_REGION=us-east-1   AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test ./mvnw spring-boot:run -Dspring-boot.run.profiles=local,tracing
 
 # No local database at all: a throwaway PostgreSQL via Testcontainers
 ./mvnw spring-boot:test-run -Dspring-boot.run.profiles=local
@@ -293,6 +298,21 @@ dead-letter state would be the next step). The relay is off by default
 (`OUTBOX_RELAY_ENABLED`), so the API runs with nothing but PostgreSQL; events
 simply wait in the outbox.
 
+**Distributed tracing across the event pipeline.** HTTP requests are traced
+with Micrometer Tracing over OpenTelemetry and exported by OTLP. An HTTP header
+cannot follow a deposit through the outbox, EventBridge and SQS, so the trace
+travels **in the event**: the outbox stores the request's W3C `traceparent` in the
+payload (the attribute name the CloudEvents tracing extension uses), and
+activity-service continues that trace when it consumes the event. One trace in
+Jaeger then shows the request and, about a second later, the consumer that
+recorded it in the user's feed. Two choices keep it useful: the scheduled relay
+is not traced, because a trace per second would bury the real requests; and
+nothing is exported unless an OTLP endpoint is set (the `tracing` profile sets
+it), so the app never logs export errors when no collector is running. Sampling
+is 10 % by default (100 % in the `tracing` profile). Next steps would be
+spans for the relay's `PutEvents` calls linked to each event's trace, and
+metrics such as the number of pending outbox rows.
+
 **LocalStack pinned to 4.14.0.** Since March 2026, new LocalStack images require
 an account token. Tests and `compose.yaml` pin 4.14.0, the last image that runs
 without one, so the project stays free to run. It no longer gets updates, which is
@@ -336,6 +356,7 @@ idempotency guarantees.
 | Outbox       | Event rows and JSON payload; no event on failure or replay | Testcontainers PostgreSQL     |
 | Relay        | Two relays at once send each event once; rejected events stay pending; broker failure marks nothing | Testcontainers PostgreSQL |
 | EventBridge  | Deposit → outbox → relay → EventBridge → SQS; `PutEvents` batching and partial failures | Testcontainers LocalStack, fake client |
+| Tracing      | Events recorded inside a trace carry its `traceparent`; relay runs are not traced | Micrometer Tracing test support |
 
 ```bash
 ./mvnw test     # fast: unit + architecture tests (no Docker)
@@ -353,6 +374,8 @@ idempotency guarantees.
 | `OUTBOX_RELAY_ENABLED` | `false`                          | Publish outbox events to EventBridge |
 | `EVENT_BUS_NAME` | `wallet-events`                        | Target EventBridge bus              |
 | `AWS_REGION`, `AWS_ENDPOINT_URL` | SDK defaults           | Set the endpoint only for an emulator such as LocalStack |
+| `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | none (no export) | OTLP collector for traces, e.g. `http://jaeger:4318/v1/traces` |
+| `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` | `0.1`             | Share of requests that are traced |
 
 AWS credentials come from the SDK's default chain (environment, profile, or the
 pod's IAM role on EKS); they are never part of the application config.
@@ -368,7 +391,8 @@ Health probes: `/actuator/health/liveness` and `/actuator/health/readiness`.
 ## Tech stack
 
 Java 25 · Spring Boot 4.2 (Web MVC, Data JPA, Security, Validation, Actuator) ·
-PostgreSQL 18 · Flyway · AWS SDK v2 (EventBridge) · springdoc-openapi · JUnit 5 ·
+PostgreSQL 18 · Flyway · AWS SDK v2 (EventBridge) · OpenTelemetry (Micrometer
+Tracing, OTLP) · Jaeger · springdoc-openapi · JUnit 5 ·
 AssertJ · ArchUnit · Awaitility · Testcontainers (PostgreSQL, LocalStack) · Docker ·
 Kubernetes · GitHub Actions
 
