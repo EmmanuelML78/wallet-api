@@ -33,8 +33,9 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/wallet
       DB_USERNAME: wallet
       DB_PASSWORD: wallet
-      # Development-only secret. Use a real secret manager in any shared environment.
-      JWT_SECRET: compose-development-secret-change-me-0123456789
+      # One container, local only: sign tokens with a key generated at startup.
+      # Anywhere else set JWT_PRIVATE_KEY from a secret manager.
+      JWT_GENERATE_KEY: "true"
       # The relay publishes to LocalStack when the "aws" profile is also up.
       OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-false}
       AWS_ENDPOINT_URL: http://localstack:4566

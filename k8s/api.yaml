@@ -44,6 +44,10 @@ spec:
                 name: wallet-api-config
             - secretRef:
                 name: wallet-api-secret
+            # JWT_PRIVATE_KEY. Every replica must sign with the same key, so it is
+            # created once, outside the manifests (see k8s/README.md).
+            - secretRef:
+                name: wallet-api-jwt
 
           # Spring Boot Actuator exposes Kubernetes-style probes
           # (management.endpoint.health.probes.enabled=true).
